@@ -1,170 +1,185 @@
 #!/usr/bin/env python3
-# Killer cage solver: cage digit-combination enumeration (distinct digits
-# 1..N summing to the target, all permutations) + bitmask candidate
-# propagation (cage tuples, row/col singles and hidden singles) + MRV
-# branching. stdlib only.
+"""Killer cage solver (N=4..6).
+
+Cage combinations are precomputed once per (target, cage size): every
+distinct-digit subset of 1..N that sums to the target, in every order.
+Search keeps one candidate bitmask per cell and repeatedly:
+
+  * filters each cage's surviving combinations against the masks,
+  * intersects each cell's mask with the union of its combinations,
+  * applies row/column singleton and hidden-single rules,
+
+then branches on the most constrained cell. Combination lists are kept
+per search node so a child only refilters what its parent left.
+"""
 import itertools
 import os
 import sys
 
-_TUPLE_CACHE = {}
+_comb_cache = {}
 
 
-def _cage_tuples(target, m, n):
-    """All value tuples (one per cage cell, in listed order) with distinct
-    digits 1..N summing to target."""
-    key = (target, m, n)
-    got = _TUPLE_CACHE.get(key)
-    if got is not None:
-        return got
-    out = []
-    if m == 1:
-        if 1 <= target <= n:
-            out = [(target,)]
+def cage_orders(target, size, n):
+    """Every ordering of distinct digits 1..N summing to target."""
+    key = (target, size, n)
+    hit = _comb_cache.get(key)
+    if hit is not None:
+        return hit
+    if size == 1:
+        hit = [(target,)] if 1 <= target <= n else []
     else:
-        for combo in itertools.combinations(range(1, n + 1), m):
-            if sum(combo) == target:
-                out.extend(itertools.permutations(combo))
-    _TUPLE_CACHE[key] = out
-    return out
+        hit = [perm for subset in itertools.combinations(range(1, n + 1), size)
+               if sum(subset) == target
+               for perm in itertools.permutations(subset)]
+    _comb_cache[key] = hit
+    return hit
 
 
-class _Solver:
-    def __init__(self, n, cages):
+class KillerSolver:
+    """Bitmask CSP solver for one killer-cage puzzle."""
+
+    def __init__(self, n, cage_specs):
         self.n = n
-        self.full = (1 << n) - 1
-        self.cages = []  # (cell_indices tuple, tuples as list of value-bit tuples)
-        for target, cells in cages:
-            tuples = _cage_tuples(target, len(cells), n)
-            self.cages.append((tuple(r * n + c for r, c in cells),
-                               [tuple(1 << (v - 1) for v in t) for t in tuples]))
-        self.units = []
-        for r in range(n):
-            self.units.append([r * n + c for c in range(n)])
-        for c in range(n):
-            self.units.append([r * n + c for r in range(n)])
+        self.all_bits = (1 << n) - 1
+        self.cages = []
+        for target, cells in cage_specs:
+            orders = cage_orders(target, len(cells), n)
+            self.cages.append((
+                tuple(r * n + c for r, c in cells),
+                [[1 << (v - 1) for v in order] for order in orders],
+            ))
+        self.units = (
+            [[r * n + c for c in range(n)] for r in range(n)]
+            + [[r * n + c for r in range(n)] for c in range(n)]
+        )
 
-    def _propagate(self, masks, cached=None):
-        """Mutate masks (list of bit ints) to a fixpoint; return False on
-        contradiction, True otherwise. `cached` maps cage index -> tuple
-        list already filtered against the current masks (masks only shrink,
-        so a cached list stays valid); updated in place."""
-        n = self.n
-        changed = True
-        while changed:
-            changed = False
-            for ci, (cells, tuples) in enumerate(self.cages):
-                if cached is not None and ci in cached:
-                    tuples = cached[ci]
-                if not tuples:
-                    return False
-                kept = [t for t in tuples
-                        if all(t[k] & masks[cells[k]] for k in range(len(cells)))]
-                if cached is not None:
-                    cached[ci] = kept
-                if not kept:
-                    return False
-                for k, cell in enumerate(cells):
-                    union = 0
-                    for t in kept:
-                        union |= t[k]
-                    if union != masks[cell]:
-                        if not union:
-                            return False
-                        masks[cell] = union
-                        changed = True
-            for unit in self.units:
-                for cell in unit:
-                    m = masks[cell]
-                    if m == 0:
+    # -- propagation ----------------------------------------------------
+    def _cage_pass(self, domains, survivors):
+        """Filter cage combinations; tighten masks. True if consistent."""
+        for ci, (cells, orders) in enumerate(self.cages):
+            if survivors is not None and ci in survivors:
+                orders = survivors[ci]
+            if not orders:
+                return False
+            live = [o for o in orders
+                    if all(o[k] & domains[cells[k]] for k in range(len(cells)))]
+            if survivors is not None:
+                survivors[ci] = live
+            if not live:
+                return False
+            for k, cell in enumerate(cells):
+                possible = 0
+                for o in live:
+                    possible |= o[k]
+                if possible != domains[cell]:
+                    if not possible:
                         return False
-                    if m & (m - 1) == 0:  # singleton: strip from unit peers
-                        for peer in unit:
-                            if peer != cell and masks[peer] & m:
-                                nm = masks[peer] & ~m
-                                if not nm:
-                                    return False
-                                masks[peer] = nm
-                                changed = True
-                for v in range(n):
-                    bit = 1 << v
-                    places = [cell for cell in unit if masks[cell] & bit]
-                    if not places:
-                        return False
-                    if len(places) == 1 and masks[places[0]] != bit:
-                        masks[places[0]] = bit
-                        changed = True
+                    domains[cell] = possible
         return True
 
-    def solve(self):
-        masks = [self.full] * (self.n * self.n)
-        if not self._propagate(masks, {}):
-            return None
-        return self._search(masks, {})
+    def _unit_pass(self, domains):
+        """Singleton stripping and hidden singles on rows/columns."""
+        for unit in self.units:
+            for cell in unit:
+                mask = domains[cell]
+                if mask == 0:
+                    return False
+                if mask & (mask - 1) == 0:
+                    for peer in unit:
+                        if peer != cell and domains[peer] & mask:
+                            shrunk = domains[peer] & ~mask
+                            if not shrunk:
+                                return False
+                            domains[peer] = shrunk
+            for v in range(self.n):
+                bit = 1 << v
+                spots = [cell for cell in unit if domains[cell] & bit]
+                if not spots:
+                    return False
+                if len(spots) == 1 and domains[spots[0]] != bit:
+                    domains[spots[0]] = bit
+        return True
 
-    def _search(self, masks, cached):
-        best_cell = -1
-        best_cnt = self.n + 1
-        for cell, m in enumerate(masks):
-            if m & (m - 1):  # not singleton
-                cnt = m.bit_count()
-                if cnt < best_cnt:
-                    best_cnt = cnt
-                    best_cell = cell
-                    if cnt == 2:
+    def _stabilize(self, domains, survivors):
+        while True:
+            if not self._cage_pass(domains, survivors):
+                return False
+            before = domains[:]
+            if not self._unit_pass(domains):
+                return False
+            if self._cage_pass(domains, survivors):
+                # A cage pass after unit changes may have tightened masks;
+                # loop until a full round leaves domains untouched.
+                if domains == before:
+                    return True
+            else:
+                return False
+
+    # -- search ----------------------------------------------------------
+    def solve(self):
+        domains = [self.all_bits] * (self.n * self.n)
+        if not self._stabilize(domains, {}):
+            return None
+        return self._branch(domains, {})
+
+    def _branch(self, domains, survivors):
+        target_cell = -1
+        fewest = self.n + 1
+        for cell, mask in enumerate(domains):
+            if mask & (mask - 1):
+                if mask.bit_count() < fewest:
+                    fewest = mask.bit_count()
+                    target_cell = cell
+                    if fewest == 2:
                         break
-        if best_cell < 0:
-            return masks
-        m = masks[best_cell]
-        v = 1
-        while m:
-            if m & 1:
-                trial = list(masks)
-                trial[best_cell] = 1 << (v - 1)
-                tcached = dict(cached)
-                if self._propagate(trial, tcached):
-                    r = self._search(trial, tcached)
-                    if r is not None:
-                        return r
-            m >>= 1
-            v += 1
+        if target_cell < 0:
+            return domains
+        remaining = domains[target_cell]
+        while remaining:
+            bit = remaining & -remaining
+            trial = list(domains)
+            trial[target_cell] = bit
+            child_survivors = dict(survivors)
+            if self._stabilize(trial, child_survivors):
+                solved = self._branch(trial, child_survivors)
+                if solved is not None:
+                    return solved
+            remaining ^= bit
         return None
 
-
-def solve_puzzle(n, cages):
-    sol = _Solver(n, cages).solve()
-    if sol is None:
+def render_solution(n, solution):
+    if solution is None:
         return ""
-    return "\n".join(
-        " ".join(str(sol[r * n + c].bit_length()) for c in range(n))
-        for r in range(n))
+    rows = []
+    for r in range(n):
+        rows.append(" ".join(
+            str(solution[r * n + c].bit_length()) for c in range(n)))
+    return "\n".join(rows)
 
 
-def solve_text(data):
+def parse_and_solve(data):
     lines = data.splitlines()
     if not lines:
         return ""
-    t = int(lines[0].split()[0])
+    total = int(lines[0].split()[0])
     pos = 1
-    out = []
-    for _ in range(t):
+    rendered = []
+    for _ in range(total):
         while pos < len(lines) and not lines[pos].strip():
             pos += 1
-        n, k = map(int, lines[pos].split())
+        n, cage_count = map(int, lines[pos].split())
         pos += 1
-        cages = []
-        for _ in range(k):
-            parts = lines[pos].split()
+        specs = []
+        for _ in range(cage_count):
+            fields = lines[pos].split()
             pos += 1
-            target = int(parts[0])
-            m = int(parts[1])
-            cells = [(int(parts[2 + 2 * i]), int(parts[3 + 2 * i]))
-                     for i in range(m)]
-            cages.append((target, cells))
-        out.append(solve_puzzle(n, cages))
-    # Each puzzle's N answer lines are contiguous; the token checker
-    # does not require a blank line between puzzles.
-    return "\n".join(out) + ("\n" if out else "")
+            target = int(fields[0])
+            size = int(fields[1])
+            cells = [(int(fields[2 + 2 * i]), int(fields[3 + 2 * i]))
+                     for i in range(size)]
+            specs.append((target, cells))
+        rendered.append(render_solution(n, KillerSolver(n, specs).solve()))
+    return "\n".join(rendered) + ("\n" if rendered else "")
 
 
 def main():
@@ -175,12 +190,12 @@ def main():
             if not name.endswith(".in"):
                 continue
             with open(os.path.join(in_dir, name), "rb") as fh:
-                data = fh.read().decode()
+                payload = fh.read().decode()
             os.makedirs(out_dir, exist_ok=True)
             with open(os.path.join(out_dir, name[:-3] + ".out"), "w") as fh:
-                fh.write(solve_text(data))
+                fh.write(parse_and_solve(payload))
         return
-    sys.stdout.write(solve_text(sys.stdin.read()))
+    sys.stdout.write(parse_and_solve(sys.stdin.read()))
 
 
 if __name__ == "__main__":
