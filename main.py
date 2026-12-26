@@ -162,7 +162,9 @@ def solve_text(data):
                      for i in range(m)]
             cages.append((target, cells))
         out.append(solve_puzzle(n, cages))
-    return "\n".join(out) + ("\n" if out else "")  # puzzles separated by blank line is not required; lines are contiguous
+    # Each puzzle's N answer lines are contiguous; the token checker
+    # does not require a blank line between puzzles.
+    return "\n".join(out) + ("\n" if out else "")
 
 
 def main():
