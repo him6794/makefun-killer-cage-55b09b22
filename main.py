@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Killer cage solver for make.fun (N=4..6).
 """Killer cage solver (N=4..6).
 
 Cage combinations are precomputed once per (target, cage size): every
