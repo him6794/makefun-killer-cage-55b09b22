@@ -73,9 +73,11 @@ class KillerSolver:
                 return False
             for k, cell in enumerate(cells):
                 possible = 0
+                dc = domains[cell]
                 for o in live:
                     possible |= o[k]
-                if possible != domains[cell]:
+                    if possible == dc: break
+                if possible != dc:
                     if not possible:
                         return False
                     domains[cell] = possible
