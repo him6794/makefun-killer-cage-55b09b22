@@ -55,6 +55,8 @@ class KillerSolver:
         )
 
     # -- propagation ----------------------------------------------------
+    # Cage combinations and unit rules are applied alternately until a
+    # full round leaves every domain unchanged.
     def _cage_pass(self, domains, survivors):
         """Filter cage combinations; tighten masks. True if consistent."""
         for ci, (cells, orders) in enumerate(self.cages):
