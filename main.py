@@ -65,8 +65,15 @@ class KillerSolver:
                 orders = survivors[ci]
             if not orders:
                 return False
-            live = [o for o in orders
-                    if all(o[k] & domains[c] for k, c in checks)]
+            live = []
+            for o in orders:
+                ok = True
+                for k, c in checks:
+                    if not o[k] & domains[c]:
+                        ok = False
+                        break
+                if ok:
+                    live.append(o)
             if survivors is not None:
                 survivors[ci] = live
             if not live:
