@@ -48,6 +48,7 @@ class KillerSolver:
             self.cages.append((
                 tuple(r * n + c for r, c in cells),
                 [[1 << (v - 1) for v in order] for order in orders],
+                tuple(enumerate(r * n + c for r, c in cells)),
             ))
         self.units = (
             [[r * n + c for c in range(n)] for r in range(n)]
@@ -59,13 +60,13 @@ class KillerSolver:
     # full round leaves every domain unchanged.
     def _cage_pass(self, domains, survivors):
         """Filter cage combinations; tighten masks. True if consistent."""
-        for ci, (cells, orders) in enumerate(self.cages):
+        for ci, (cells, orders, checks) in enumerate(self.cages):
             if survivors is not None and ci in survivors:
                 orders = survivors[ci]
             if not orders:
                 return False
             live = [o for o in orders
-                    if all(o[k] & domains[cells[k]] for k in range(len(cells)))]
+                    if all(o[k] & domains[c] for k, c in checks)]
             if survivors is not None:
                 survivors[ci] = live
             if not live:
