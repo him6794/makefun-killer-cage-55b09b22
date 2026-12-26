@@ -105,19 +105,17 @@ class KillerSolver:
         return True
 
     def _stabilize(self, domains, survivors):
+        # One cage pass + one unit pass per round; loop only while a
+        # round actually tightened some domain (old shape, no duplicate
+        # cage scan when the unit pass changed nothing).
         while True:
+            before = domains[:]
             if not self._cage_pass(domains, survivors):
                 return False
-            before = domains[:]
             if not self._unit_pass(domains):
                 return False
-            if self._cage_pass(domains, survivors):
-                # A cage pass after unit changes may have tightened masks;
-                # loop until a full round leaves domains untouched.
-                if domains == before:
-                    return True
-            else:
-                return False
+            if domains == before:
+                return True
 
     # -- search ----------------------------------------------------------
     def solve(self):
