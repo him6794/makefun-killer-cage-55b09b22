@@ -58,9 +58,11 @@ class KillerSolver:
     # -- propagation ----------------------------------------------------
     # Cage combinations and unit rules are applied alternately until a
     # full round leaves every domain unchanged.
-    def _cage_pass(self, domains, survivors):
+    def _cage_pass(self, domains, survivors, dirty=None):
         """Filter cage combinations; tighten masks. True if consistent."""
         for ci, (cells, orders, checks) in enumerate(self.cages):
+            if dirty is not None and ci in survivors and not any(c in dirty for c in cells):
+                continue
             if survivors is not None and ci in survivors:
                 orders = survivors[ci]
             if not orders:
@@ -121,23 +123,24 @@ class KillerSolver:
                     domains[only] = bit
         return True
 
-    def _stabilize(self, domains, survivors):
+    def _stabilize(self, domains, survivors, dirty=None):
         # One cage pass + one unit pass per round; loop only while a
-        # round actually tightened some domain (old shape, no duplicate
-        # cage scan when the unit pass changed nothing).
+        # round actually tightened some domain. Cage passes only refilter
+        # cages touching a cell changed since their last filter.
         while True:
             before = domains[:]
-            if not self._cage_pass(domains, survivors):
+            if not self._cage_pass(domains, survivors, dirty):
                 return False
             if not self._unit_pass(domains):
                 return False
-            if domains == before:
+            dirty = {i for i, (a, b) in enumerate(zip(before, domains)) if a != b}
+            if not dirty:
                 return True
 
     # -- search ----------------------------------------------------------
     def solve(self):
         domains = [self.all_bits] * (self.n * self.n)
-        if not self._stabilize(domains, {}):
+        if not self._stabilize(domains, {}, None):
             return None
         return self._branch(domains, {})
 
@@ -159,7 +162,7 @@ class KillerSolver:
             trial = list(domains)
             trial[target_cell] = bit
             child_survivors = dict(survivors)
-            if self._stabilize(trial, child_survivors):
+            if self._stabilize(trial, child_survivors, {target_cell}):
                 solved = self._branch(trial, child_survivors)
                 if solved is not None:
                     return solved
