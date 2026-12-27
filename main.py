@@ -61,7 +61,7 @@ class KillerSolver:
     def _cage_pass(self, domains, survivors, dirty=None):
         """Filter cage combinations; tighten masks. True if consistent."""
         for ci, (cells, orders, checks) in enumerate(self.cages):
-            if dirty is not None and ci in survivors and not any(c in dirty for c in cells):
+            if dirty and ci in survivors and dirty.isdisjoint(cells):
                 continue
             if survivors is not None and ci in survivors:
                 orders = survivors[ci]
