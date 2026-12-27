@@ -58,7 +58,7 @@ class KillerSolver:
     # -- propagation ----------------------------------------------------
     # Cage combinations and unit rules are applied alternately until a
     # full round leaves every domain unchanged.
-    def _cage_pass(self, domains, survivors, dirty=None):
+    def _cage_pass(self, domains, survivors, dirty=None, changed=None):
         """Filter cage combinations; tighten masks. True if consistent."""
         for ci, (cells, orders, checks) in enumerate(self.cages):
             if dirty and ci in survivors and dirty.isdisjoint(cells):
@@ -91,9 +91,11 @@ class KillerSolver:
                     if not possible:
                         return False
                     domains[cell] = possible
+                    if changed is not None:
+                        changed.add(cell)
         return True
 
-    def _unit_pass(self, domains):
+    def _unit_pass(self, domains, changed=None):
         """Singleton stripping and hidden singles on rows/columns."""
         for unit in self.units:
             for cell in unit:
@@ -107,6 +109,8 @@ class KillerSolver:
                             if not shrunk:
                                 return False
                             domains[peer] = shrunk
+                            if changed is not None:
+                                changed.add(peer)
             for v in range(self.n):
                 bit = 1 << v
                 cnt = 0
@@ -121,6 +125,8 @@ class KillerSolver:
                     return False
                 if cnt == 1 and domains[only] != bit:
                     domains[only] = bit
+                    if changed is not None:
+                        changed.add(only)
         return True
 
     def _stabilize(self, domains, survivors, dirty=None):
@@ -128,14 +134,14 @@ class KillerSolver:
         # round actually tightened some domain. Cage passes only refilter
         # cages touching a cell changed since their last filter.
         while True:
-            before = domains[:]
-            if not self._cage_pass(domains, survivors, dirty):
+            changed = set()
+            if not self._cage_pass(domains, survivors, dirty, changed):
                 return False
-            if not self._unit_pass(domains):
+            if not self._unit_pass(domains, changed):
                 return False
-            dirty = {i for i, (a, b) in enumerate(zip(before, domains)) if a != b}
-            if not dirty:
+            if not changed:
                 return True
+            dirty = changed
 
     # -- search ----------------------------------------------------------
     def solve(self):
