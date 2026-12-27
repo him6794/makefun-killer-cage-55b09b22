@@ -65,11 +65,12 @@ class KillerSolver:
                 orders = survivors[ci]
             if not orders:
                 return False
+            dom_checks = [(k, domains[c]) for k, c in checks]
             live = []
             for o in orders:
                 ok = True
-                for k, c in checks:
-                    if not o[k] & domains[c]:
+                for k, dc in dom_checks:
+                    if not o[k] & dc:
                         ok = False
                         break
                 if ok:
