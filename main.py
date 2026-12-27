@@ -158,7 +158,7 @@ class KillerSolver:
             return domains
         remaining = domains[target_cell]
         while remaining:
-            bit = remaining & -remaining
+            bit = 1 << (remaining.bit_length() - 1)
             trial = list(domains)
             trial[target_cell] = bit
             child_survivors = dict(survivors)
