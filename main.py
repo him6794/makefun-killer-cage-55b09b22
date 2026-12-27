@@ -106,11 +106,18 @@ class KillerSolver:
                             domains[peer] = shrunk
             for v in range(self.n):
                 bit = 1 << v
-                spots = [cell for cell in unit if domains[cell] & bit]
-                if not spots:
+                cnt = 0
+                only = -1
+                for cell in unit:
+                    if domains[cell] & bit:
+                        cnt += 1
+                        only = cell
+                        if cnt > 1:
+                            break
+                if not cnt:
                     return False
-                if len(spots) == 1 and domains[spots[0]] != bit:
-                    domains[spots[0]] = bit
+                if cnt == 1 and domains[only] != bit:
+                    domains[only] = bit
         return True
 
     def _stabilize(self, domains, survivors):
