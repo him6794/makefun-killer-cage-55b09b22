@@ -61,6 +61,7 @@ class KillerSolver:
     # full round leaves every domain unchanged.
     def _cage_pass(self, domains, survivors, dirty=None, changed=None):
         """Filter cage combinations; tighten masks. True if consistent."""
+        _dom = domains
         for ci, (cells, orders, checks) in enumerate(self.cages):
             if dirty and ci in survivors and dirty.isdisjoint(cells):
                 continue
@@ -68,7 +69,7 @@ class KillerSolver:
                 orders = survivors[ci]
             if not orders:
                 return False
-            dom_checks = [(k, domains[c]) for k, c in checks]
+            dom_checks = [(k, _dom[c]) for k, c in checks]
             live = []
             for o in orders:
                 ok = True
@@ -84,7 +85,7 @@ class KillerSolver:
                 return False
             for k, cell in enumerate(cells):
                 possible = 0
-                dc = domains[cell]
+                dc = _dom[cell]
                 for o in live:
                     possible |= o[k]
                     if possible == dc: break
