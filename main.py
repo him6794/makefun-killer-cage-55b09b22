@@ -54,6 +54,7 @@ class KillerSolver:
             [[r * n + c for c in range(n)] for r in range(n)]
             + [[r * n + c for r in range(n)] for c in range(n)]
         )
+        self._bits = [1 << v for v in range(n)]
 
     # -- propagation ----------------------------------------------------
     # Cage combinations and unit rules are applied alternately until a
@@ -97,6 +98,7 @@ class KillerSolver:
 
     def _unit_pass(self, domains, changed=None):
         """Singleton stripping and hidden singles on rows/columns."""
+        _bits = self._bits
         for unit in self.units:
             for cell in unit:
                 mask = domains[cell]
@@ -111,8 +113,7 @@ class KillerSolver:
                             domains[peer] = shrunk
                             if changed is not None:
                                 changed.add(peer)
-            for v in range(self.n):
-                bit = 1 << v
+            for bit in _bits:
                 cnt = 0
                 only = -1
                 for cell in unit:
