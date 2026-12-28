@@ -18,6 +18,7 @@ import os
 import sys
 
 _comb_cache = {}
+_bits_cache = {}
 
 
 def cage_orders(target, size, n):
@@ -44,10 +45,15 @@ class KillerSolver:
         self.all_bits = (1 << n) - 1
         self.cages = []
         for target, cells in cage_specs:
-            orders = cage_orders(target, len(cells), n)
+            bkey = (target, len(cells), n)
+            bits = _bits_cache.get(bkey)
+            if bits is None:
+                bits = [tuple(1 << (v - 1) for v in order)
+                        for order in cage_orders(target, len(cells), n)]
+                _bits_cache[bkey] = bits
             self.cages.append((
                 tuple(r * n + c for r, c in cells),
-                [[1 << (v - 1) for v in order] for order in orders],
+                bits,
                 tuple(enumerate(r * n + c for r, c in cells)),
             ))
         self.units = (
