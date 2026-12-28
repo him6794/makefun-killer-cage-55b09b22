@@ -89,6 +89,14 @@ class KillerSolver:
                 survivors[ci] = live
             if not live:
                 return False
+            if len(live) == 1:
+                o0 = live[0]
+                for k, cell in enumerate(cells):
+                    if _dom[cell] != o0[k]:
+                        domains[cell] = o0[k]
+                        if changed is not None:
+                            changed.add(cell)
+                continue
             for k, cell in enumerate(cells):
                 possible = 0
                 dc = _dom[cell]
@@ -105,34 +113,34 @@ class KillerSolver:
 
     def _unit_pass(self, domains, changed=None):
         """Singleton stripping and hidden singles on rows/columns."""
-        _bits = self._bits
+        _bits = self._bits; _dom = domains
         for unit in self.units:
             for cell in unit:
-                mask = domains[cell]
+                mask = _dom[cell]
                 if mask == 0:
                     return False
                 if mask & (mask - 1) == 0:
                     for peer in unit:
-                        if peer != cell and domains[peer] & mask:
-                            shrunk = domains[peer] & ~mask
+                        if peer != cell and _dom[peer] & mask:
+                            shrunk = _dom[peer] & ~mask
                             if not shrunk:
                                 return False
-                            domains[peer] = shrunk
+                            _dom[peer] = shrunk
                             if changed is not None:
                                 changed.add(peer)
             for bit in _bits:
                 cnt = 0
                 only = -1
                 for cell in unit:
-                    if domains[cell] & bit:
+                    if _dom[cell] & bit:
                         cnt += 1
                         only = cell
                         if cnt > 1:
                             break
                 if not cnt:
                     return False
-                if cnt == 1 and domains[only] != bit:
-                    domains[only] = bit
+                if cnt == 1 and _dom[only] != bit:
+                    _dom[only] = bit
                     if changed is not None:
                         changed.add(only)
         return True
