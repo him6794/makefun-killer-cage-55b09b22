@@ -155,6 +155,7 @@ class KillerSolver:
                 return False
             if not changed:
                 return True
+            changed = set()
             if not self._unit_pass(domains, changed):
                 return False
             if not changed:
