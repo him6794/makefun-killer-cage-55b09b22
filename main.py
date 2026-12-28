@@ -145,6 +145,8 @@ class KillerSolver:
             changed = set()
             if not self._cage_pass(domains, survivors, dirty, changed):
                 return False
+            if not changed:
+                return True
             if not self._unit_pass(domains, changed):
                 return False
             if not changed:
